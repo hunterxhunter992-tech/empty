@@ -4,216 +4,195 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bodega — Control de Inventario</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 1000px; margin: 24px auto; padding: 0 16px; color: #1e293b; }
-    .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; margin-bottom: 16px; background: #fff; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-    input, select, button { padding: 8px 10px; border: 1px solid #94a3b8; border-radius: 6px; font-size: 14px; }
-    button { background: #1b365d; color: #fff; border: none; cursor: pointer; }
-    button.secondary { background: #475569; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
-    th, td { border: 1px solid #e2e8f0; padding: 8px; text-align: left; }
-    th { background: #f1f5f9; }
-    .msg { margin-top: 8px; font-size: 13px; color: #0f766e; }
-    .hidden { display: none; }
-  </style>
-</head>
-<body>
-  <h1>Control de Bodega</h1>
-
-  <section id="authCard" class="card">
-    <h2>Iniciar sesión</h2>
-    <div class="grid">
-      <input id="email" type="email" placeholder="Correo" />
-      <input id="password" type="password" placeholder="Contraseña" />
-      <button id="btnLogin">Entrar</button>
-    </div>
-    <p id="authMsg" class="msg"></p>
-  </section>
-
-  <section id="appSection" class="hidden">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-      <span id="userLabel"></span>
-      <button id="btnLogout" class="secondary">Cerrar sesión</button>
-    </div>
-
-    <div class="card">
-      <h2>1. Ingresar / Modificar Artículo</h2>
-      <div class="grid">
-        <input id="artId" type="hidden" />
-        <input id="artCodigo" placeholder="Código (ej. ART-001)" />
-        <input id="artNombre" placeholder="Nombre del artículo" />
-        <input id="artCategoria" placeholder="Categoría (EPP, Herramientas...)" />
-        <input id="artUnidad" placeholder="Unidad (Unidad, Par...)" />
-        <input id="artStockIni" type="number" min="0" placeholder="Stock inicial" />
-        <input id="artStockMin" type="number" min="0" placeholder="Stock mínimo" />
-        <input id="artUbicacion" placeholder="Ubicación" />
-      </div>
-      <div style="margin-top:10px; display:flex; gap:8px;">
-        <button id="btnSaveArt">Guardar artículo</button>
-        <button id="btnClearArt" class="secondary" type="button">Limpiar</button>
-      </div>
-      <p id="artMsg" class="msg"></p>
-    </div>
-
-    <div class="card">
-      <h2>2. Registrar Entrega por Persona / Ingreso</h2>
-      <div class="grid">
-        <select id="movTipo">
-          <option value="ENTREGA">ENTREGA</option>
-          <option value="INGRESO">INGRESO</option>
-        </select>
-        <select id="movArticulo"></select>
-        <select id="movPersona"></select>
-        <input id="movCantidad" type="number" min="1" placeholder="Cantidad" />
-        <input id="movObs" placeholder="Observación" />
-        <button id="btnMov">Registrar movimiento</button>
-      </div>
-      <p id="movMsg" class="msg"></p>
-    </div>
-
-    <div class="card">
-      <h2>3. Stock Actual</h2>
-      <button id="btnRefresh" class="secondary">Actualizar tabla</button>
-      <table>
-        <thead>
-          <tr>
-            <th>Código</th><th>Artículo</th><th>Categoría</th><th>Unidad</th>
-            <th>Mínimo</th><th>Stock Actual</th><th>Acciones</th>
-          </tr>
-        </thead>
-        <tbody id="stockBody"></tbody>
-      </table>
-    </div>
-  </section>
-
   <script>
-    const SUPABASE_URL = "https://erpslrlbwhuusxqgbblb.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_sWJuDlWbjeA5TnJYhRRyWA_6MrWg6oz";
-    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    (function () {
+      const SUPABASE_URL = "https://erps1r1bhwhuxsxqgbtb.supabase.co";
+      const SUPABASE_ANON_KEY = "sb_publishable_SWJdDIWbjeA5TnJYhRRyWA_6MrWg6oz";
 
-    const authCard = document.getElementById("authCard");
-    const appSection = document.getElementById("appSection");
-    let currentUser = null;
+      const authCard = document.getElementById("authCard");
+      const appSection = document.getElementById("appSection");
+      const authMsg = document.getElementById("authMsg");
+      const artMsg = document.getElementById("artMsg");
+      const movMsg = document.getElementById("movMsg");
+      const btnLogin = document.getElementById("btnLogin");
+      const btnLogout = document.getElementById("btnLogout");
+      const btnSaveArt = document.getElementById("btnSaveArt");
+      const btnClearArt = document.getElementById("btnClearArt");
+      const btnMov = document.getElementById("btnMov");
+      const btnRefresh = document.getElementById("btnRefresh");
 
-    document.getElementById("btnLogin").onclick = async () => {
-      const email = document.getElementById("email").value.trim();
-      const password = document.getElementById("password").value;
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      document.getElementById("authMsg").textContent = error ? error.message : "Sesión iniciada.";
-      await checkSession();
-    };
+      let currentUser = null;
+      let sb = null;
 
-    document.getElementById("btnLogout").onclick = async () => {
-      await sb.auth.signOut();
-      await checkSession();
-    };
-
-    async function checkSession() {
-      const { data } = await sb.auth.getSession();
-      currentUser = data.session?.user || null;
-      authCard.classList.toggle("hidden", !!currentUser);
-      appSection.classList.toggle("hidden", !currentUser);
-      if (currentUser) {
-        document.getElementById("userLabel").textContent = "Usuario: " + currentUser.email;
-        await loadAll();
+      function initClient() {
+        if (!window.supabase || !window.supabase.createClient) {
+          authMsg.textContent = "Error: no cargó el SDK de Supabase.";
+          return null;
+        }
+        if (!sb) {
+          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        }
+        return sb;
       }
-    }
 
-    async function loadAll() {
-      const [{ data: arts }, { data: pers }, { data: stock }] = await Promise.all([
-        sb.from("articulos").select("*").eq("activo", true).order("codigo"),
-        sb.from("personas").select("*").eq("activo", true).order("nombre"),
-        sb.from("v_stock_actual").select("*").order("codigo"),
-      ]);
+      async function checkSession() {
+        const client = initClient();
+        if (!client) return;
+        const { data, error } = await client.auth.getSession();
+        if (error) {
+          authMsg.textContent = "Error de sesión: " + error.message;
+          return;
+        }
+        currentUser = data.session ? data.session.user : null;
+        authCard.classList.toggle("hidden", !!currentUser);
+        appSection.classList.toggle("hidden", !currentUser);
+        if (currentUser) {
+          document.getElementById("userLabel").textContent = "Usuario: " + currentUser.email;
+          await loadAll();
+        }
+      }
 
-      const selArt = document.getElementById("movArticulo");
-      selArt.innerHTML = (arts || []).map(a => `<option value="${a.id}">${a.codigo} - ${a.nombre}</option>`).join("");
+      async function loadAll() {
+        const client = initClient();
+        if (!client) return;
+        const [artsRes, persRes, stockRes] = await Promise.all([
+          client.from("articulos").select("*").eq("activo", true).order("codigo"),
+          client.from("personas").select("*").eq("activo", true).order("nombre"),
+          client.from("v_stock_actual").select("*").order("codigo"),
+        ]);
 
-      const selPer = document.getElementById("movPersona");
-      selPer.innerHTML = `<option value="">-- Sin persona (solo ingreso) --</option>` +
-        (pers || []).map(p => `<option value="${p.id}">${p.identificador} - ${p.nombre}</option>`).join("");
+        if (artsRes.error || persRes.error || stockRes.error) {
+          const msg = (artsRes.error || persRes.error || stockRes.error).message;
+          artMsg.textContent = "Error al leer tablas (revisa RLS): " + msg;
+          return;
+        }
 
-      const tbody = document.getElementById("stockBody");
-      tbody.innerHTML = (stock || []).map(s => `
-        <tr>
-          <td>${s.codigo}</td>
-          <td>${s.nombre}</td>
-          <td>${s.categoria}</td>
-          <td>${s.unidad}</td>
-          <td>${s.stock_minimo}</td>
-          <td><strong>${s.stock_actual}</strong></td>
-          <td>
-            <button onclick="editArt('${s.id}')">Editar</button>
-            <button class="secondary" onclick="softDeleteArt('${s.id}')">Baja</button>
-          </td>
-        </tr>
-      `).join("");
-    }
+        const selArt = document.getElementById("movArticulo");
+        selArt.innerHTML = (artsRes.data || [])
+          .map(function (a) { return '<option value="' + a.id + '">' + a.codigo + " - " + a.nombre + "</option>"; })
+          .join("");
 
-    window.editArt = async (id) => {
-      const { data } = await sb.from("articulos").select("*").eq("id", id).single();
-      if (!data) return;
-      artId.value = data.id;
-      artCodigo.value = data.codigo;
-      artNombre.value = data.nombre;
-      artCategoria.value = data.categoria;
-      artUnidad.value = data.unidad;
-      artStockIni.value = data.stock_inicial;
-      artStockMin.value = data.stock_minimo;
-      artUbicacion.value = data.ubicacion || "";
-    };
+        const selPer = document.getElementById("movPersona");
+        selPer.innerHTML =
+          '<option value="">-- Sin persona (solo ingreso) --</option>' +
+          (persRes.data || [])
+            .map(function (p) { return '<option value="' + p.id + '">' + p.identificador + " - " + p.nombre + "</option>"; })
+            .join("");
 
-    window.softDeleteArt = async (id) => {
-      const { error } = await sb.from("articulos").update({ activo: false }).eq("id", id);
-      artMsg.textContent = error ? error.message : "Artículo dado de baja (historial conservado).";
-      await loadAll();
-    };
+        const tbody = document.getElementById("stockBody");
+        tbody.innerHTML = (stockRes.data || [])
+          .map(function (s) {
+            return (
+              "<tr>" +
+              "<td>" + s.codigo + "</td>" +
+              "<td>" + s.nombre + "</td>" +
+              "<td>" + s.categoria + "</td>" +
+              "<td>" + s.unidad + "</td>" +
+              "<td>" + s.stock_minimo + "</td>" +
+              "<td><strong>" + s.stock_actual + "</strong></td>" +
+              "<td>" +
+              '<button onclick="editArt(\'' + s.id + "')\">Editar</button> " +
+              '<button class="secondary" onclick="softDeleteArt(\'' + s.id + "')\">Baja</button>" +
+              "</td>" +
+              "</tr>"
+            );
+          })
+          .join("");
+      }
 
-    btnClearArt.onclick = () => { artId.value = ""; };
-
-    btnSaveArt.onclick = async () => {
-      const payload = {
-        codigo: artCodigo.value.trim(),
-        nombre: artNombre.value.trim(),
-        categoria: artCategoria.value.trim() || "General",
-        unidad: artUnidad.value.trim() || "Unidad",
-        stock_inicial: Number(artStockIni.value || 0),
-        stock_minimo: Number(artStockMin.value || 0),
-        ubicacion: artUbicacion.value.trim() || null,
+      btnLogin.onclick = async function () {
+        authMsg.textContent = "Conectando...";
+        const client = initClient();
+        if (!client) return;
+        const email = document.getElementById("email").value.trim();
+        const password = document.getElementById("password").value;
+        const { data, error } = await client.auth.signInWithPassword({ email: email, password: password });
+        if (error) {
+          authMsg.textContent = "Error: " + error.message;
+          return;
+        }
+        authMsg.textContent = "Sesión iniciada: " + (data.user ? data.user.email : "");
+        await checkSession();
       };
-      const res = artId.value
-        ? await sb.from("articulos").update(payload).eq("id", artId.value)
-        : await sb.from("articulos").insert(payload);
-      artMsg.textContent = res.error ? res.error.message : "Artículo guardado.";
-      artId.value = "";
-      await loadAll();
-    };
 
-    btnMov.onclick = async () => {
-      const tipo = movTipo.value;
-      const persona_id = movPersona.value || null;
-      if (tipo === "ENTREGA" && !persona_id) {
-        movMsg.textContent = "Selecciona la persona que recibe la entrega.";
-        return;
-      }
-      const { error } = await sb.from("movimientos_bodega").insert({
-        tipo,
-        articulo_id: movArticulo.value,
-        persona_id,
-        cantidad: Number(movCantidad.value),
-        usuario_registro: currentUser.email,
-        observacion: movObs.value.trim() || null,
-      });
-      movMsg.textContent = error ? error.message : "Movimiento registrado.";
-      movCantidad.value = "";
-      movObs.value = "";
-      await loadAll();
-    };
+      btnLogout.onclick = async function () {
+        const client = initClient();
+        if (!client) return;
+        await client.auth.signOut();
+        await checkSession();
+      };
 
-    btnRefresh.onclick = loadAll;
-    checkSession();
+      window.editArt = async function (id) {
+        const client = initClient();
+        if (!client) return;
+        const res = await client.from("articulos").select("*").eq("id", id).single();
+        if (res.error || !res.data) return;
+        artId.value = res.data.id;
+        artCodigo.value = res.data.codigo;
+        artNombre.value = res.data.nombre;
+        artCategoria.value = res.data.categoria;
+        artUnidad.value = res.data.unidad;
+        artStockIni.value = res.data.stock_inicial;
+        artStockMin.value = res.data.stock_minimo;
+        artUbicacion.value = res.data.ubicacion || "";
+      };
+
+      window.softDeleteArt = async function (id) {
+        const client = initClient();
+        if (!client) return;
+        const res = await client.from("articulos").update({ activo: false }).eq("id", id);
+        artMsg.textContent = res.error ? res.error.message : "Artículo dado de baja.";
+        await loadAll();
+      };
+
+      btnClearArt.onclick = function () { artId.value = ""; };
+
+      btnSaveArt.onclick = async function () {
+        const client = initClient();
+        if (!client) return;
+        const payload = {
+          codigo: artCodigo.value.trim(),
+          nombre: artNombre.value.trim(),
+          categoria: artCategoria.value.trim() || "General",
+          unidad: artUnidad.value.trim() || "Unidad",
+          stock_inicial: Number(artStockIni.value || 0),
+          stock_minimo: Number(artStockMin.value || 0),
+          ubicacion: artUbicacion.value.trim() || null,
+        };
+        const res = artId.value
+          ? await client.from("articulos").update(payload).eq("id", artId.value)
+          : await client.from("articulos").insert(payload);
+        artMsg.textContent = res.error ? res.error.message : "Artículo guardado.";
+        artId.value = "";
+        await loadAll();
+      };
+
+      btnMov.onclick = async function () {
+        const client = initClient();
+        if (!client) return;
+        const tipo = movTipo.value;
+        const personaId = movPersona.value || null;
+        if (tipo === "ENTREGA" && !personaId) {
+          movMsg.textContent = "Selecciona la persona que recibe la entrega.";
+          return;
+        }
+        const res = await client.from("movimientos_bodega").insert({
+          tipo: tipo,
+          articulo_id: movArticulo.value,
+          persona_id: personaId,
+          cantidad: Number(movCantidad.value),
+          usuario_registro: currentUser.email,
+          observacion: movObs.value.trim() || null,
+        });
+        movMsg.textContent = res.error ? res.error.message : "Movimiento registrado.";
+        movCantidad.value = "";
+        movObs.value = "";
+        await loadAll();
+      };
+
+      btnRefresh.onclick = loadAll;
+      checkSession();
+    })();
   </script>
 </body>
 </html>
